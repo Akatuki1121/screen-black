@@ -99,7 +99,7 @@ class BlackForm : Form
     }
 
     // 小さなスクリーンセーバー: 淡い色の丸がゆっくり漂って端で跳ね返る。
-    const int BallRadius = 14;
+    const int BallRadius = 42;
     double ballX, ballY, ballVx, ballVy, hue;
     readonly Random random = new Random();
 
@@ -107,7 +107,7 @@ class BlackForm : Form
     {
         ballX = ClientSize.Width * (0.25 + random.NextDouble() * 0.5);
         ballY = ClientSize.Height * (0.25 + random.NextDouble() * 0.5);
-        ballVx = 1.1; ballVy = 0.8;
+        ballVx = 1.4; ballVy = 1.0;
         hue = random.NextDouble() * 360;
         var timer = new Timer { Interval = 40 };
         timer.Tick += (s, e) =>
@@ -126,8 +126,8 @@ class BlackForm : Form
 
     Rectangle BallRect()
     {
-        return new Rectangle((int)ballX - BallRadius - 2, (int)ballY - BallRadius - 2,
-            BallRadius * 2 + 4, BallRadius * 2 + 4);
+        return new Rectangle((int)ballX - BallRadius - 20, (int)ballY - BallRadius - 20,
+            BallRadius * 2 + 40, BallRadius * 2 + 40);
     }
 
     static Color DimColor(double hue)
@@ -146,7 +146,11 @@ class BlackForm : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using (var brush = new SolidBrush(DimColor(hue)))
+        var color = DimColor(hue);
+        using (var glow = new SolidBrush(Color.FromArgb(40, color)))
+            e.Graphics.FillEllipse(glow, (float)(ballX - BallRadius - 16), (float)(ballY - BallRadius - 16),
+                (BallRadius + 16) * 2, (BallRadius + 16) * 2);
+        using (var brush = new SolidBrush(color))
             e.Graphics.FillEllipse(brush, (float)(ballX - BallRadius), (float)(ballY - BallRadius),
                 BallRadius * 2, BallRadius * 2);
         base.OnPaint(e);
@@ -160,8 +164,9 @@ class BlackForm : Form
         ShowInTaskbar = false;
         DoubleBuffered = true;
         StartPosition = FormStartPosition.Manual;
+        // 最大化だとタスクバーの分だけ避けてしまう画面があるため、
+        // モニターの領域そのままの大きさで置く。
         Bounds = bounds;
-        WindowState = FormWindowState.Maximized;
         Cursor.Hide();
         forms.Add(this);
         if (forms.Count == 1) { KeepOnTop(); WatchEscape(); }

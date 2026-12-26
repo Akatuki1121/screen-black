@@ -22,7 +22,7 @@ Windows標準のC#コンパイラで、1行でビルドできます。追加の�
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize+ /target:winexe /out:ScreenBlack.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ScreenBlack.cs
 ```
 
-ビルドしたexeは9,216バイトでした。
+ビルドしたexeは9,728バイトでした。
 
 ## 仕組み
 
