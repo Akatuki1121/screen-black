@@ -6,7 +6,7 @@ using System.Windows.Forms;
 // 全モニターを真っ黒にするだけの小さな道具。
 // モニターごとに1枚ずつ最大化した黒窓を出す（何枚でも対応）。
 // 黒い画面には、小さな丸がゆっくり漂うスクリーンセーバーを添える。
-// マウスを動かす・クリック・キー入力で終了する。常駐しない。
+// ESCキーで終了する。マウスでは解除されない。常駐しない。
 static class Program
 {
     [DllImport("user32.dll")]
@@ -43,6 +43,29 @@ class BlackForm : Form
     [DllImport("user32.dll")]
     static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")]
+    static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+    [DllImport("user32.dll")]
+    static extern bool UnhookWindowsHookEx(IntPtr hhk);
+    [DllImport("user32.dll")]
+    static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr GetModuleHandle(string lpModuleName);
+    delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+    static IntPtr keyboardHook;
+    static LowLevelKeyboardProc keyboardProc;
+
+    // 黒窓にフォーカスが無くてもESCで解除できるよう、キー入力を見張る。
+    static void WatchEscape()
+    {
+        keyboardProc = (nCode, wParam, lParam) =>
+        {
+            if (nCode >= 0 && (int)wParam == 0x0100 && Marshal.ReadInt32(lParam) == 0x1B && armed)
+                Quit();
+            return CallNextHookEx(keyboardHook, nCode, wParam, lParam);
+        };
+        keyboardHook = SetWindowsHookEx(13, keyboardProc, GetModuleHandle(null), 0);
+    }
 
     // 後から最前面へ出てくる窓に覆われた時だけ、黒窓を最前面へ置き直す。
     // 常に置き直すと画面がちらつくため、上に何か来た時だけにする。
@@ -141,7 +164,7 @@ class BlackForm : Form
         WindowState = FormWindowState.Maximized;
         Cursor.Hide();
         forms.Add(this);
-        if (forms.Count == 1) KeepOnTop();
+        if (forms.Count == 1) { KeepOnTop(); WatchEscape(); }
         StartScreensaver();
         if (startPos == Point.Empty)
         {
@@ -157,18 +180,13 @@ class BlackForm : Form
     {
         if (closing) return;
         closing = true;
+        if (keyboardHook != IntPtr.Zero) UnhookWindowsHookEx(keyboardHook);
         Cursor.Show();
         Application.Exit();
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (armed && (Math.Abs(Cursor.Position.X - startPos.X) > 8 ||
-                      Math.Abs(Cursor.Position.Y - startPos.Y) > 8))
-            Quit();
-        base.OnMouseMove(e);
+        if (armed && e.KeyCode == Keys.Escape) Quit();
     }
-
-    protected override void OnMouseClick(MouseEventArgs e) { if (armed) Quit(); }
-    protected override void OnKeyDown(KeyEventArgs e) { if (armed) Quit(); }
 }
