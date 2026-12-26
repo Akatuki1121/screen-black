@@ -27,6 +27,26 @@ class BlackForm : Form
     static Point startPos;
     static bool armed;
     static bool closing;
+    static readonly System.Collections.Generic.List<BlackForm> forms =
+        new System.Collections.Generic.List<BlackForm>();
+
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+        int x, int y, int cx, int cy, uint flags);
+
+    // IMEの表示など、後から最前面へ出てくる窓に覆われないよう、
+    // 黒窓を定期的に最前面へ置き直す。
+    static void KeepOnTop()
+    {
+        var timer = new Timer { Interval = 300 };
+        timer.Tick += (s, e) =>
+        {
+            foreach (var form in forms)
+                SetWindowPos(form.Handle, new IntPtr(-1), 0, 0, 0, 0,
+                    0x0001 | 0x0002 | 0x0010); // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+        };
+        timer.Start();
+    }
 
     public BlackForm(Rectangle bounds)
     {
@@ -38,6 +58,8 @@ class BlackForm : Form
         Bounds = bounds;
         WindowState = FormWindowState.Maximized;
         Cursor.Hide();
+        forms.Add(this);
+        if (forms.Count == 1) KeepOnTop();
         if (startPos == Point.Empty)
         {
             startPos = Cursor.Position;

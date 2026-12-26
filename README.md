@@ -22,8 +22,8 @@ Windows標準のC#コンパイラで、1行でビルドできます。追加の�
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize+ /target:winexe /out:ScreenBlack.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ScreenBlack.cs
 ```
 
-ビルドしたexeは5,120バイトでした。
+ビルドしたexeは6,144バイトでした。
 
 ## 仕組み
 
-仮想画面（全モニターを合わせた領域）いっぱいに、枠なし・最前面の黒い窓を1枚出します。カーソルは隠します。マウスの移動量がしきい値を超える、クリック、キー入力のいずれかで窓を閉じて終了します。
+モニターごとに1枚ずつ、枠なし・最前面で最大化した黒い窓を出します（DPI対応を入れて端が残らない形です）。IMEの表示のように後から最前面へ出てくる窓に覆われないよう、黒窓は定期的に最前面へ置き直します。カーソルは隠します。マウスの移動量がしきい値を超える、クリック、キー入力のいずれかで窓を閉じて終了します。
