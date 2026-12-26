@@ -5,6 +5,7 @@ using System.Windows.Forms;
 
 // 全モニターを真っ黒にするだけの小さな道具。
 // モニターごとに1枚ずつ最大化した黒窓を出す（何枚でも対応）。
+// 黒い画面には、小さな丸がゆっくり漂うスクリーンセーバーを添える。
 // マウスを動かす・クリック・キー入力で終了する。常駐しない。
 static class Program
 {
@@ -33,19 +34,99 @@ class BlackForm : Form
     [DllImport("user32.dll")]
     static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
         int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetTopWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    struct RECT { public int L, T, R, B; }
 
-    // IMEの表示など、後から最前面へ出てくる窓に覆われないよう、
-    // 黒窓を定期的に最前面へ置き直す。
+    // 後から最前面へ出てくる窓に覆われた時だけ、黒窓を最前面へ置き直す。
+    // 常に置き直すと画面がちらつくため、上に何か来た時だけにする。
     static void KeepOnTop()
     {
-        var timer = new Timer { Interval = 300 };
+        var timer = new Timer { Interval = 500 };
         timer.Tick += (s, e) =>
         {
-            foreach (var form in forms)
-                SetWindowPos(form.Handle, new IntPtr(-1), 0, 0, 0, 0,
-                    0x0001 | 0x0002 | 0x0010); // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+            var h = GetTopWindow(IntPtr.Zero);
+            while (h != IntPtr.Zero)
+            {
+                if (IsWindowVisible(h))
+                {
+                    RECT r;
+                    if (GetWindowRect(h, out r) && r.R > r.L && r.B > r.T)
+                    {
+                        bool ours = false;
+                        foreach (var form in forms)
+                            if (form.Handle == h) { ours = true; break; }
+                        if (!ours)
+                            foreach (var form in forms)
+                                SetWindowPos(form.Handle, new IntPtr(-1), 0, 0, 0, 0,
+                                    0x0001 | 0x0002 | 0x0010); // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+                        break;
+                    }
+                }
+                h = GetWindow(h, 2); // GW_HWNDNEXT
+            }
         };
         timer.Start();
+    }
+
+    // 小さなスクリーンセーバー: 淡い色の丸がゆっくり漂って端で跳ね返る。
+    const int BallRadius = 14;
+    double ballX, ballY, ballVx, ballVy, hue;
+    readonly Random random = new Random();
+
+    void StartScreensaver()
+    {
+        ballX = ClientSize.Width * (0.25 + random.NextDouble() * 0.5);
+        ballY = ClientSize.Height * (0.25 + random.NextDouble() * 0.5);
+        ballVx = 1.1; ballVy = 0.8;
+        hue = random.NextDouble() * 360;
+        var timer = new Timer { Interval = 40 };
+        timer.Tick += (s, e) =>
+        {
+            var old = BallRect();
+            ballX += ballVx; ballY += ballVy; hue = (hue + 0.4) % 360;
+            if (ballX < BallRadius || ballX > ClientSize.Width - BallRadius) ballVx = -ballVx;
+            if (ballY < BallRadius || ballY > ClientSize.Height - BallRadius) ballVy = -ballVy;
+            ballX = Math.Max(BallRadius, Math.Min(ClientSize.Width - BallRadius, ballX));
+            ballY = Math.Max(BallRadius, Math.Min(ClientSize.Height - BallRadius, ballY));
+            Invalidate(old);
+            Invalidate(BallRect());
+        };
+        timer.Start();
+    }
+
+    Rectangle BallRect()
+    {
+        return new Rectangle((int)ballX - BallRadius - 2, (int)ballY - BallRadius - 2,
+            BallRadius * 2 + 4, BallRadius * 2 + 4);
+    }
+
+    static Color DimColor(double hue)
+    {
+        // 暗い画面で眩しくならないよう、明るさを抑えた色にする。
+        double c = 0.35, x = c * (1 - Math.Abs(hue / 60 % 2 - 1)), m = 0.08;
+        double r = 0, g = 0, b = 0;
+        if (hue < 60) { r = c; g = x; }
+        else if (hue < 120) { r = x; g = c; }
+        else if (hue < 180) { g = c; b = x; }
+        else if (hue < 240) { g = x; b = c; }
+        else if (hue < 300) { r = x; b = c; }
+        else { r = c; b = x; }
+        return Color.FromArgb((int)((r + m) * 255), (int)((g + m) * 255), (int)((b + m) * 255));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        using (var brush = new SolidBrush(DimColor(hue)))
+            e.Graphics.FillEllipse(brush, (float)(ballX - BallRadius), (float)(ballY - BallRadius),
+                BallRadius * 2, BallRadius * 2);
+        base.OnPaint(e);
     }
 
     public BlackForm(Rectangle bounds)
@@ -54,12 +135,14 @@ class BlackForm : Form
         BackColor = Color.Black;
         TopMost = true;
         ShowInTaskbar = false;
+        DoubleBuffered = true;
         StartPosition = FormStartPosition.Manual;
         Bounds = bounds;
         WindowState = FormWindowState.Maximized;
         Cursor.Hide();
         forms.Add(this);
         if (forms.Count == 1) KeepOnTop();
+        StartScreensaver();
         if (startPos == Point.Empty)
         {
             startPos = Cursor.Position;
