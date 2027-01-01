@@ -5,17 +5,23 @@ using System.Windows.Forms;
 
 // 全モニターを真っ黒にするだけの小さな道具。
 // モニターごとに1枚ずつ最大化した黒窓を出す（何枚でも対応）。
-// 黒い画面には、小さな丸がゆっくり漂うスクリーンセーバーを添える。
-// ESCキーで終了する。マウスでは解除されない。常駐しない。
+// 既定は真っ黒なだけ。/ball を付けると小さな丸がゆっくり漂う。
+// 起動時に画面の明るさを一番下まで下げ、ESCで終了する時に元の明るさへ戻す。
+// マウスでは解除されない。常駐しない。画面オフ命令は使わない。
 static class Program
 {
+    public static bool ShowBall = false;
+
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        foreach (var arg in args)
+            if (arg == "/ball") ShowBall = true;
         SetProcessDPIAware();
+        Brightness.Dim();
         Application.EnableVisualStyles();
         foreach (var screen in Screen.AllScreens)
             new BlackForm(screen.Bounds).Show();
@@ -146,6 +152,7 @@ class BlackForm : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        if (!Program.ShowBall) { base.OnPaint(e); return; }
         var color = DimColor(hue);
         using (var glow = new SolidBrush(Color.FromArgb(40, color)))
             e.Graphics.FillEllipse(glow, (float)(ballX - BallRadius - 16), (float)(ballY - BallRadius - 16),
@@ -170,7 +177,7 @@ class BlackForm : Form
         Cursor.Hide();
         forms.Add(this);
         if (forms.Count == 1) { KeepOnTop(); WatchEscape(); }
-        StartScreensaver();
+        if (Program.ShowBall) StartScreensaver();
         if (startPos == Point.Empty)
         {
             startPos = Cursor.Position;
@@ -186,6 +193,7 @@ class BlackForm : Form
         if (closing) return;
         closing = true;
         if (keyboardHook != IntPtr.Zero) UnhookWindowsHookEx(keyboardHook);
+        Brightness.Restore();
         Cursor.Show();
         Application.Exit();
     }
@@ -193,5 +201,87 @@ class BlackForm : Form
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (armed && e.KeyCode == Keys.Escape) Quit();
+    }
+}
+
+// 明るさを一番下まで下げて、終了時に元へ戻す。
+// 本体画面はWMI、外部モニターはDDC/CI（VCP 0x10）で触る。
+// どちらも効かない画面はそのままにし、失敗しても黒窓は出す。
+static class Brightness
+{
+    static int? internalOriginal;
+    static readonly System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<IntPtr, uint>> externalOriginals =
+        new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<IntPtr, uint>>();
+
+    [DllImport("dxva2.dll")]
+    static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, out uint count);
+    [DllImport("dxva2.dll")]
+    static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, uint count, [Out] PHYSICAL_MONITOR[] monitors);
+    [DllImport("dxva2.dll")]
+    static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr hMonitor, byte code, IntPtr type, out uint current, out uint maximum);
+    [DllImport("dxva2.dll")]
+    static extern bool SetVCPFeature(IntPtr hMonitor, byte code, uint value);
+    [DllImport("user32.dll")]
+    static extern IntPtr MonitorFromPoint(Point pt, uint flags);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct PHYSICAL_MONITOR
+    {
+        public IntPtr hPhysicalMonitor;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string description;
+    }
+
+    public static void Dim()
+    {
+        try
+        {
+            using (var searcher = new System.Management.ManagementObjectSearcher(
+                "root\\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness"))
+                foreach (System.Management.ManagementObject mo in searcher.Get())
+                    internalOriginal = Convert.ToInt32(mo["CurrentBrightness"]);
+            SetInternal(0);
+        }
+        catch { internalOriginal = null; }
+
+        foreach (var screen in Screen.AllScreens)
+        {
+            try
+            {
+                var center = new Point(
+                    screen.Bounds.Left + screen.Bounds.Width / 2,
+                    screen.Bounds.Top + screen.Bounds.Height / 2);
+                var hmon = MonitorFromPoint(center, 2); // MONITOR_DEFAULTTONEAREST
+                uint count;
+                if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, out count) || count == 0) continue;
+                var monitors = new PHYSICAL_MONITOR[count];
+                if (!GetPhysicalMonitorsFromHMONITOR(hmon, count, monitors)) continue;
+                foreach (var m in monitors)
+                {
+                    uint current, maximum;
+                    if (GetVCPFeatureAndVCPFeatureReply(m.hPhysicalMonitor, 0x10, IntPtr.Zero, out current, out maximum))
+                    {
+                        externalOriginals.Add(new System.Collections.Generic.KeyValuePair<IntPtr, uint>(m.hPhysicalMonitor, current));
+                        SetVCPFeature(m.hPhysicalMonitor, 0x10, 0);
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    public static void Restore()
+    {
+        if (internalOriginal.HasValue)
+            try { SetInternal((byte)internalOriginal.Value); } catch { }
+        foreach (var pair in externalOriginals)
+            try { SetVCPFeature(pair.Key, 0x10, pair.Value); } catch { }
+    }
+
+    static void SetInternal(byte level)
+    {
+        using (var searcher = new System.Management.ManagementObjectSearcher(
+            "root\\WMI", "SELECT * FROM WmiMonitorBrightnessMethods"))
+            foreach (System.Management.ManagementObject mo in searcher.Get())
+                mo.InvokeMethod("WmiSetBrightness", new object[] { 1, level });
     }
 }

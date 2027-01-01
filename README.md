@@ -1,6 +1,6 @@
 # screen-black
 
-今あるモニターすべてを真っ黒にするだけの、超軽量なWindows用ツールです。モニターが何枚でも対応します。黒い画面には、淡い色の小さな丸がゆっくり漂うスクリーンセーバーが添えてあります。
+今あるモニターすべてを真っ黒にするだけの、超軽量なWindows用ツールです。モニターが何枚でも対応します。既定は真っ黒なだけで、起動時に画面の明るさを一番下まで下げ、ESCで終了する時に元の明るさへ戻します。`/ball` を付けて起動すると、淡い色の小さな丸がゆっくり漂います。
 
 ## 使い方
 
@@ -22,7 +22,7 @@ Windows標準のC#コンパイラで、1行でビルドできます。追加の�
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize+ /target:winexe /out:ScreenBlack.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ScreenBlack.cs
 ```
 
-ビルドしたexeは9,728バイトでした。
+ビルドしたexeは12,800バイトでした。ビルドには `/reference:System.Management.dll` が要ります。
 
 ## 仕組み
 
